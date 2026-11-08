@@ -13,8 +13,9 @@
 **认证层**：
 
 - [ ] 禁用密码认证（`PasswordAuthentication no`）
-- [ ] 启用公钥认证
-- [ ] 强制 2FA（密钥 + TOTP/YubiKey）
+- [ ] 启用公钥认证，`AuthenticationMethods publickey`（证书也走 publickey）
+- [ ] 关闭 `KbdInteractiveAuthentication` / `ChallengeResponseAuthentication`
+- [ ] MFA 前置到 IdP 与硬件密钥（PIN + 触摸）；主机本地 TOTP/PAM 2FA 仅作遗留兼容方案
 - [ ] 禁止 root 登录（`PermitRootLogin no`）
 - [ ] 限制允许登录的用户（`AllowGroups ssh-users`）
 - [ ] 设置强 MaxAuthTries（3-5）
@@ -36,8 +37,11 @@
 
 **运维层**：
 
-- [ ] SSH 密钥定期轮换（建议 6-12 个月）
+- [ ] SSH 密钥定期轮换（建议 6-12 个月；企业级方案见第 8 章的短期证书 + KRL）
 - [ ] 应急访问机制（不依赖主流程）
+- [ ] CVE-2026-123158 专项：`sudo bash scripts/ssh-audit.sh --sshole`
+  （核对 musl + 无 PAM 主机的生效配置、`*` 账户、`$5$`/`$6$` 捐盐账户、入侵痕迹；
+  补丁包升级后必须重启 sshd）
 - [ ] 备份 SSH 配置和 authorized_keys
 - [ ] 团队安全培训
 
@@ -93,11 +97,15 @@ ensure_sshd_setting "Protocol" "2"
 ensure_sshd_setting "PermitRootLogin" "no"
 ensure_sshd_setting "PasswordAuthentication" "no"
 ensure_sshd_setting "PubkeyAuthentication" "yes"
+# 2026-11 主线：主机侧唯一认证方法 = publickey；MFA 前置到 IdP / 硬件密钥（第 8 章）
+ensure_sshd_setting "AuthenticationMethods" "publickey"
+ensure_sshd_setting "KbdInteractiveAuthentication" "no"
+ensure_sshd_setting "ChallengeResponseAuthentication" "no"
+ensure_sshd_setting "PermitEmptyPasswords" "no"
 ensure_sshd_setting "MaxAuthTries" "3"
 ensure_sshd_setting "LoginGraceTime" "30"
 ensure_sshd_setting "MaxSessions" "5"
 ensure_sshd_setting "AllowGroups" "ssh-users"
-ensure_sshd_setting "ChallengeResponseAuthentication" "no"
 ensure_sshd_setting "KerberosAuthentication" "no"
 ensure_sshd_setting "GSSAPIAuthentication" "no"
 ensure_sshd_setting "X11Forwarding" "no"
@@ -148,7 +156,7 @@ fi
 # 3. 检查 MaxAuthTries
 MAX_AUTH=$(sshd -T 2>/dev/null | grep "^maxauthtries" | awk '{print $2}')
 if [ "$MAX_AUTH" -gt 5 ]; then
-    WARNINGS+=("[WARNING] MaxAuthTries is $MAX_AUTH (recommend ≤ 5)")
+    WARNINGS+=("[WARNING] MaxAuthTries is $MAX_AUTH (recommend 5 or less)")
 fi
 
 # 4. 检查 SSH 版本

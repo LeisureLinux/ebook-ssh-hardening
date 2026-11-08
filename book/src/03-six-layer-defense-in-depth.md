@@ -583,19 +583,25 @@ GSSAPIAuthentication no          # GSSAPI 认证（默认 no）
 
 - `PasswordAuthentication no` 但 `ChallengeResponseAuthentication yes` —— 攻击者仍然可以通过键盘交互式认证输入密码（绕过你的禁止密码设置）
 - `PubkeyAuthentication no` 但 `PasswordAuthentication yes` —— 退化成密码认证
-- `UsePAM no` —— 禁用所有 PAM 模块，2FA、限制等都失效
+- `UsePAM no` —— 禁用所有 PAM 模块，账户/会话钩子、登录限制等都会失效
 
-**安全推荐配置（仅密钥 / 单因素）**：
+**本书主推配置（passwordless，主机侧只有 publickey）**：
 
-> ⚠️ **警告**：下面这套是**纯密钥（单因素）**配置——它显式关闭了 `KbdInteractiveAuthentication`。
-> 如果你在别处（如本书 README 头条配置或第 4 章 2FA 段）使用了
-> `AuthenticationMethods publickey,keyboard-interactive`，**必须保留 `KbdInteractiveAuthentication yes`**，
-> 否则 keyboard-interactive 这一步永远无法完成，会导致**所有 SSH 登录失败、把自己锁在门外**.
-> 两套管路不要混用：要做 2FA 就保留交互式认证，要单因素就删掉 `AuthenticationMethods` 那一行。
+> **2026 年 11 月修订**：2026-11-05 的 CVE-2026-123158（`*sshole`）之后，本书把
+> `AuthenticationMethods publickey,keyboard-interactive`（公钥 + TOTP）从主推位置
+> 降级为「单机 / 遗留环境兼容方案」，原因见第 8 章：`keyboard-interactive` 会把
+> **主机本地的 PAM 栈**重新拉回认证链。主线改为 **MFA 前置到 IdP 与硬件密钥、
+> sshd 只认一个 `publickey`**。
+>
+> 那段 TOTP 配置仍完整保留在第 4 章，供暂时无法部署 SSH CA 的环境参考。两套
+> 配置**互斥，不要混用**：若确实要跑 `publickey,keyboard-interactive`，就必须保留
+> `KbdInteractiveAuthentication yes` 并配好 PAM，否则 keyboard-interactive 这一步
+> 永远无法完成，会**锁死所有 SSH 登录**。
 
 ```bash
-# 仅密钥 + PAM（单因素；不含 2FA）
-UsePAM yes
+# passwordless 基线：公钥 / 证书是唯一认证方法
+UsePAM yes                          # 只用于 account/session 钩子，不承担认证因子
+AuthenticationMethods publickey     # 证书认证也走 publickey，无需额外方法名
 PubkeyAuthentication yes
 PasswordAuthentication no
 ChallengeResponseAuthentication no
@@ -604,6 +610,11 @@ PermitEmptyPasswords no
 KerberosAuthentication no
 GSSAPIAuthentication no
 ```
+
+> `UsePAM yes` 在这里只是为了让 `pam_access`、`pam_limits`、`pam_faillock` 这类
+> account/session 钩子继续生效。这并不意味着「开启 2FA」——认证因子只有 `publickey`
+> 一个，第二因子在 IdP 签发证书时（OIDC + FIDO2/WebAuthn）和本地硬件密钥签名时
+> （PIN + 触摸）完成。完整企业配置见第 8 章 8.3 节。
 
 ### MaxAuthTries / LoginGraceTime / MaxSessions 的安全语义
 
@@ -813,7 +824,7 @@ nft add rule inet filter input ip saddr @ssh_blacklist drop
 
 **性能数据**（来自 nftables 官方 benchmark）：
 
-- 1 万条规则：iptables ≈ nftables
+- 1 万条规则：iptables 与 nftables 大致相当
 - 10 万条规则：nftables 比 iptables 快 5-10 倍
 - 100 万条规则：nftables 优势更明显
 

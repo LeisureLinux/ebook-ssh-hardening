@@ -8,8 +8,10 @@
 #   sudo bash ssh-audit.sh              # 完整审计
 #   sudo bash ssh-audit.sh --quiet      # 仅输出不合规项
 #   sudo bash ssh-audit.sh --json       # JSON 格式输出
+#   sudo bash ssh-audit.sh --sshole     # 仅执行 CVE-2026-123158 专项检查
 #
 # 对齐：CIS Benchmark for OpenSSH / NIST SP 800-53 / DISA STIG
+# 2026-11: 增加 CVE-2026-123158 (*sshole / musl sshd) 专项检查（第 8 章）
 # ============================================================================
 
 set -euo pipefail
@@ -25,10 +27,12 @@ NC='\033[0m'
 # ── 参数解析 ──
 QUIET=false
 JSON_OUT=false
+SSHOLE_ONLY=false
 for arg in "$@"; do
   case "$arg" in
-    --quiet) QUIET=true ;;
-    --json)  JSON_OUT=true ;;
+    --quiet)   QUIET=true ;;
+    --json)    JSON_OUT=true ;;
+    --sshole)  SSHOLE_ONLY=true ;;
   esac
 done
 
@@ -55,6 +59,12 @@ check_warn() {
   ((WARN++)) || true
   RESULTS+=("WARN|$1|$2")
   $QUIET || echo -e "  ${YELLOW}[WARN]${NC} $1 — $2"
+}
+
+# ── 读取 sshd -T 的生效值（配置文件只是输入，Include/Match 之后才是真值） ──
+get_effective_config() {
+  local key="$1"
+  sshd -T 2>/dev/null | awk -v k="$key" 'tolower($1)==tolower(k) {print $2; exit}'
 }
 
 # ── 获取 sshd 配置值 ──
@@ -98,6 +108,103 @@ fi
 
 SSHD_VERSION=$(sshd -V 2>&1 | head -1 || ssh -V 2>&1 | head -1 || echo "unknown")
 check_pass "OpenSSH 安装" "$SSHD_VERSION"
+
+# ============================================================================
+# [0.5] CVE-2026-123158 (*sshole) 专项检查
+# 仅针对 musl libc + 无 PAM 的 sshd；其余平台输出 INFO 后跳过
+# 参考：book/src/08-passwordless-enterprise-ssh.md
+# ============================================================================
+SSHD_BIN=$(command -v sshd || true)
+SSHD_PID=$(pgrep -x sshd 2>/dev/null | head -1 || true)
+IS_MUSL=false
+
+# 优先看正在运行的 sshd 进程链接到了哪个 libc
+if [[ -n "$SSHD_PID" ]] && [[ -r "/proc/$SSHD_PID/maps" ]]; then
+  grep -q 'musl' "/proc/$SSHD_PID/maps" 2>/dev/null && IS_MUSL=true
+fi
+# 回退：检查 sshd 二进制本身；再回退：看系统是否有 musl  loader
+if ! $IS_MUSL && [[ -n "$SSHD_BIN" ]] && has_cmd ldd; then
+  ldd "$SSHD_BIN" 2>/dev/null | grep -q 'musl' && IS_MUSL=true
+fi
+# 回退：Alpine 的 musl loader 存在即视为 musl；容器里 /lib 可能精简，故只作兜底
+if ! $IS_MUSL; then
+  for loader in /lib/ld-musl-*.so.1 /lib/libc.musl-*.so.1; do
+    [[ -e "$loader" ]] && { IS_MUSL=true; break; }
+  done
+fi
+
+echo -e "\n${BOLD}[0.5] CVE-2026-123158 (*sshole) 专项检查${NC}"
+if ! $IS_MUSL; then
+  check_pass "*sshole libc 判定" "未检测到 musl（该漏洞只在 musl libc 上成立）"
+else
+  check_warn "*sshole libc 判定" "检测到 musl，需逐项核对下列生效配置"
+
+  pw_eff=$(get_effective_config passwordauthentication)
+  pam_eff=$(get_effective_config usepam)
+  kbd_eff=$(get_effective_config kbdinteractiveauthentication)
+  root_eff=$(get_effective_config permitrootlogin)
+
+  if [[ "$pw_eff" == "no" ]]; then
+    check_pass "*sshole 密码认证" "生效值 PasswordAuthentication no（攻击路径不可达）"
+  else
+    check_fail "*sshole 密码认证" "生效值 PasswordAuthentication ${pw_eff:-yes(默认)} — 立即设为 no 并重启 sshd"
+  fi
+
+  if [[ "$pam_eff" == "yes" ]]; then
+    check_pass "*sshole PAM" "生效值 UsePAM yes（走 PAM 密码校验路径）"
+  else
+    check_warn "*sshole PAM" "生效值 UsePAM ${pam_eff:-no} — 无 PAM 的 musl sshd 正是受影响组合"
+  fi
+
+  if [[ "$kbd_eff" != "yes" ]]; then
+    check_pass "*sshole 键盘交互" "已关闭（KbdInteractiveAuthentication ${kbd_eff:-no}）"
+  else
+    check_warn "*sshole 键盘交互" "已开启（${kbd_eff}）— 核对 PAM 栈是否会把口令重新放回认证链"
+  fi
+
+  # 统计 shadow 里的 * 账户与 $5$/$6$ 哈希账户（两者同时存在才具备利用条件）
+  star_accounts=$(awk -F: '$2=="*" {printf "%s ", $1}' /etc/shadow 2>/dev/null || true)
+  donor_count=$(awk -F: '$2 ~ /^\$[56]\$/ {n++} END {print n+0}' /etc/shadow 2>/dev/null || echo 0)
+  if [[ -n "$star_accounts" ]]; then
+    check_warn "*sshole 无密码账户" "/etc/shadow 字段为 * : $star_accounts"
+  else
+    check_pass "*sshole 无密码账户" "未发现字段为 * 的账户"
+  fi
+  if [[ "$donor_count" -gt 0 ]]; then
+    check_warn "*sshole 捐盐账户" "存在 $donor_count 个 \$5\$/\$6\$ 哈希账户（可借盐）"
+  else
+    check_pass "*sshole 捐盐账户" "未发现 \$5\$/\$6\$ 哈希账户"
+  fi
+  if [[ "$root_eff" == "yes" ]]; then
+    check_fail "*sshole root" "PermitRootLogin yes — 与 * 账户叠加时风险最高"
+  fi
+
+  # 追查已被利用的痕迹：任何 * 账户出现 "Accepted password for" 都是入侵证据
+  # 不能只查 root/alpine —— 受害账户可能是任意 key-only 用户
+  suspicious=''
+  watch_users=$(printf '%s\n' "${star_accounts:-}" root alpine | tr ' ' '\n' | sort -u)
+  for logf in /var/log/messages /var/log/auth.log /var/log/secure; do
+    [[ -r "$logf" ]] || continue
+    while IFS= read -r acct; do
+      [[ -n "$acct" ]] || continue
+      suspicious+=$(grep -E "Accepted password for (invalid user )?${acct} " "$logf" 2>/dev/null | tail -2 || true)
+    done <<< "$watch_users"
+  done
+  if [[ -n "$suspicious" ]]; then
+    check_fail "*sshole 入侵痕迹" "发现无密码账户的 Accepted password for，按已失陷处理（隔离 + 重建）"
+  else
+    check_pass "*sshole 入侵痕迹" "未在常见日志中发现无密码账户的密码登录成功记录"
+  fi
+
+  # 版本 banner 不能作为判据：Alpine 把修复回溯进了旧版本号
+  check_warn "*sshole 补丁核实" "勿信 banner：按发行版分支核对修复包版本，并确认 sshd 已重启（apk upgrade 不会替换运行中的 daemon）"
+fi
+
+if $SSHOLE_ONLY; then
+  echo -e "\n${BOLD}专项检查完成（--sshole）：PASS=$PASS FAIL=$FAIL WARN=$WARN${NC}"
+  [[ "$FAIL" -eq 0 ]] || exit 1
+  exit 0
+fi
 
 # ── 1. 认证层审计 ──
 echo -e "\n${BOLD}[1] 认证层审计${NC}"

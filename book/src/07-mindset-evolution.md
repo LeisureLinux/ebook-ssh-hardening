@@ -152,6 +152,14 @@ SSH 暴力破解不是一个新话题——它已经存在了 30 年，未来也
 - [HashiCorp Vault SSH](https://developer.hashicorp.com/vault/docs/secrets/ssh)
 - [WireGuard](https://www.wireguard.com/)
 
+**2026 年 11 月修订新增（第 8 章）**
+
+- [OpenSSH 10.6p2 release notes](https://www.openssh.com/txt/release-10.6p2)
+- [Alpine Linux 安全发布公告（2026-11-05）](https://www.alpinelinux.org/posts/alpine-3.21.10-3.22.8-3.23.8-3.24.4-released/)
+- [I deleted all my SSH keys](https://blog.infected.systems/posts/2026-11-03-i-deleted-all-my-ssh-keys/)
+- [musl 邮件列表：password auth bypass 分析](https://openwall.com/lists/musl/2026/11/06/7)
+- [sshd_config(5)](https://man.openbsd.org/sshd_config.5) / [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen.1)
+
 **学术与标准**
 
 - [Cyber Kill Chain](https://www.lockheedmartin.com/en-us/capabilities/cyber/cyber-kill-chain.html)

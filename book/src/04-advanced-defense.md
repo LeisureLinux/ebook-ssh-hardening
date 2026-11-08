@@ -84,7 +84,19 @@ SPA 是 fwknop 的核心创新：
 
 SPA 减少了被流量分析的可能性——攻击者看到的 UDP 包与普通 UDP 流量无法区分。
 
-## 双因素认证（2FA）
+## 双因素认证（2FA）：原理、遗留方案与迁移路径
+
+> **2026 年 11 月修订定位**：本章保留 TOTP / PAM 2FA 的完整配置，是给**无法立即
+> 部署 SSH CA 的单机、遗留系统**做兼容参考，不再是本书主推方案。
+>
+> CVE-2026-123158（`*sshole`）之后，全书主线统一为**第 8 章的企业级 passwordless**：
+> MFA 前置到 IdP（OIDC + FIDO2/WebAuthn）与硬件密钥（PIN + 触摸），sshd 只保留
+> `AuthenticationMethods publickey`。原因是 `keyboard-interactive` 依赖主机本地 PAM
+> 栈，让每台机器都承担一份 OTP seed、PAM 配置与口令路径风险。
+>
+> **本节配置与第 3 章 / README 的 passwordless 基线互斥**：采用本节就必须保留
+> `KbdInteractiveAuthentication yes` 与 `AuthenticationMethods publickey,keyboard-interactive`；
+> 采用主线则必须关闭它们。混用会锁死所有 SSH 登录。
 
 ### TOTP 原理：基于时间的一次性密码
 
@@ -200,13 +212,17 @@ ssh-keygen -t ed25519-sk -O resident -O verify-required
 | Duo Security | 高 | 高 | 收费 | 企业级 |
 | 自建 TOTP 服务器 | 中高 | 低 | 自建 | 内部系统 |
 
-**推荐组合**：
+**推荐组合（按 2026 年 11 月修订后的优先级）**：
 
-- **个人开发者**：YubiKey 或 FIDO2 平台认证器
+- **企业（主推）**：IdP 做 MFA + SSH CA 签发短期证书 + FIDO2 硬件密钥，见第 8 章
 
-- **小团队**：Google Authenticator + 备份应急码
+- **单机 / 遗留环境（兼容）**：Google Authenticator + 备份应急码，或 Duo / Okta
+  等托管 PAM 方案；此时才启用 `publickey,keyboard-interactive`
 
-- **企业**：Duo / Okta 等托管方案
+- **个人开发者**：YubiKey 或 FIDO2 平台认证器（`-sk` 密钥，PIN + 触摸）
+
+- **迁移终点**：把 TOTP 从每主机 PAM 栈移除，只保留 account/session 钩子；
+  `ChallengeResponseAuthentication` / `KbdInteractiveAuthentication` 全部置 `no`
 
 ## 证书认证（SSH CA）
 
@@ -302,10 +318,14 @@ SSH CA 没有原生的 CRL（Certificate Revocation List）——这是 SSH 证�
 | 方法 | 说明 |
 |------|------|
 | 短期证书 | 签发 1 小时或 1 天有效期的证书，过期即失效 |
-| CRL 文件 | 在 SSH 配置中用 `RevokedKeys`（OpenSSH 8.6+） |
+| CRL / KRL 文件 | 在 SSH 配置中用 `RevokedKeys`（OpenSSH 5.4 引入文本列表，6.2 起支持二进制 KRL） |
 | 定期轮换 | 用户每次需要新证书 |
 
 **轮换**：
+
+> 第 8 章会把这里展开成完整的企业级方案：短期用户证书（8h）、唯一 `-z` 序列号、
+> `ssh-keygen -k` 生成 KRL 精确吊销、`TrustedUserCAKeys` 新旧 CA 重叠信任。
+> 下面这段是最小可演示版本，生产环境请勿让 CA 私钥以明文文件长期存在。
 
 ```bash
 # 1. 生成新 CA 密钥
@@ -462,7 +482,7 @@ vault ssh -role=my-role -mode=ca axu@target-host
 
 **BeyondCorp** 是 Google 2014 年提出的零信任架构模型，核心思想：
 
-- 不信任内网（"内网 ≠ 可信"）
+- 不信任内网（"内网不等于可信"）
 - 每次访问都基于**身份 + 设备 + 上下文**做鉴权
 - 访问代理统一处理所有访问请求
 

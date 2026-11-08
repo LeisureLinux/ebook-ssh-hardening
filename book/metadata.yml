@@ -2,7 +2,7 @@
 title: "SSH 纵深加固：从攻击链到六层防御体系"
 subtitle: "SSH Brute-Force Defense in Depth — From Attack Chain to Bastion Architecture"
 author: "LeisureLinux"
-date: "2026年7月"
+date: "2026年11月"
 lang: "zh-CN"
 publisher: "LeisureLinux"
 subject:
@@ -33,9 +33,15 @@ keywords:
   - "nftables"
   - "auditd"
   - "ed25519"
+  - "passwordless"
+  - "ssh-ca-rotation"
+  - "fido2"
+  - "alpine-musl"
+  - "cve-2026-123158"
 description: |
   开源电子书：SSH 暴力破解深度防御完整指南。
   覆盖协议层密码学、攻击链分析、六层纵深防御（防火墙→认证→访问控制→主动阻断→入侵检测→审计响应）、
+  企业级 passwordless 登录（CVE-2026-123158 / *sshole 复盘、硬件密钥、SSH CA 短期证书、KRL 与密钥轮换）、
   堡垒机架构（Teleport/JumpServer）、零信任远程访问（Tailscale SSH/Cloudflare Access）。
   对齐 CIS Benchmarks、NIST SP 800-53、DISA STIG、MITRE ATT&CK、PCI DSS 4.0 合规框架。
   含生产级 sshd_config 配置、安全审计脚本、Cowrie 蜜罐部署指南。

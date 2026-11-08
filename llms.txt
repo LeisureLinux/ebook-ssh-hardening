@@ -1,6 +1,6 @@
 # SSH Hardening: From Attack Chain to Six-Layer Defense in Depth
 
-> A comprehensive open-source ebook on SSH brute-force defense, bastion host architecture, and Zero Trust remote access. By LeisureLinux. MIT License.
+> A comprehensive open-source ebook on SSH brute-force defense, enterprise passwordless SSH (hardware-backed keys, SSH CA short-lived certificates, KRL revocation, key/CA rotation), bastion host architecture, and Zero Trust remote access. By LeisureLinux. MIT License.
 
 ## What This Book Covers
 
@@ -13,7 +13,7 @@ This ebook provides a complete, production-ready SSH hardening methodology — f
 | Layer | Goal | Key Technologies |
 |-------|------|-----------------|
 | Layer 1: Reduce Exposure | Make the SSH service invisible to attackers | nftables, Cloudflare Tunnel, Tailscale SSH, VPN |
-| Layer 2: Authentication Hardening | Prevent unauthorized access even if found | Ed25519 keys, FIDO2/YubiKey, TOTP 2FA, SSH CA |
+| Layer 2: Authentication Hardening | Prevent unauthorized access even if found | Ed25519/FIDO2 keys, SSH CA short-lived certificates, MFA at the IdP and hardware token; legacy TOTP/PAM 2FA |
 | Layer 3: Access Control | Limit what authenticated users can do | AllowGroups, PAM, sudo, forced-command |
 | Layer 4: Active Blocking | Penalize repeated attack attempts | fail2ban, CrowdSec, ipset, SSH blocklists |
 | Layer 5: Intrusion Detection | Detect successful intrusions | auditd, Wazuh, osquery, AIDE, osquery |
@@ -24,6 +24,8 @@ This ebook provides a complete, production-ready SSH hardening methodology — f
 ```
 # /etc/ssh/sshd_config.d/00-hardening.conf
 # Aligned with CIS Benchmark for OpenSSH
+# Mainline since the 2026-11 revision: passwordless, publickey only.
+# Full enterprise config (SSH CA + AuthorizedKeysFile none + RevokedKeys): Chapter 8.
 
 # Network
 Port 22
@@ -35,12 +37,12 @@ Protocol 2
 PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
-AuthenticationMethods publickey,keyboard-interactive
+AuthenticationMethods publickey
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PermitEmptyPasswords no
 MaxAuthTries 3
 LoginGraceTime 30
-PermitEmptyPasswords no
-ChallengeResponseAuthentication yes
-KbdInteractiveAuthentication yes
 
 # Access Control
 AllowGroups ssh-users
@@ -68,14 +70,15 @@ LogLevel VERBOSE
 
 ## Key Recommendations
 
-- **Disable password authentication entirely** — use Ed25519 keys minimum
-- **Enable multi-factor authentication** — key + TOTP or FIDO2 hardware token
+- **Disable password authentication entirely** — use Ed25519 keys minimum, and keep only `publickey` in `AuthenticationMethods`
+- **Move MFA upstream** — IdP (OIDC + FIDO2) for certificate issuance, plus PIN/touch on hardware keys; host-local TOTP/PAM 2FA is retained only as a legacy compatibility path (Chapter 4)
 - **Deploy fail2ban or CrowdSec** — with aggressive bantime for repeat offenders
 - **Use nftables to restrict SSH source IPs** — default-deny policy
 - **Implement SSH CA** for organizations with >20 servers — eliminates authorized_keys sprawl
 - **Consider Zero Trust** — Tailscale SSH or Cloudflare Access for cloud-native environments
 - **Audit with auditd** — log all SSH session commands, not just login events
-- **Rotate keys and certificates** — 90-day cycle for user certs, annual for host keys
+- **Rotate keys and certificates** — short-lived user certificates (8h, max 24h), 12–24-month hardware key rotation, 2–3-year CA rotation with overlapping trust
+- **Go passwordless end-to-end** — delete `password`/`keyboard-interactive` from sshd, use IdP + SSH CA + FIDO2 hardware keys; see Chapter 8 for the CVE-2026-123158 (`*sshole`) postmortem
 
 ## Attack Surface Analysis
 
@@ -104,6 +107,7 @@ LogLevel VERBOSE
 5. **Real-World Case Studies** — crypto-mining intrusion chain, APT slow brute-force, insider lateral movement
 6. **Automated Defense** — hardening scripts, audit checklists, Cowrie honeypot deployment
 7. **Mindset Evolution** — security trade-offs, post-quantum SSH, continuous learning
+8. **Enterprise Passwordless SSH** — CVE-2026-123158 / `*sshole` (Alpine musl OpenSSH password auth bypass) postmortem, IdP + SSH CA + FIDO2/TPM/Secure Enclave, `AuthorizedKeysFile none`, KRL revocation, pub key / certificate / CA rotation, break-glass and migration
 
 ## Repository & Links
 

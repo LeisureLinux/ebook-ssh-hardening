@@ -1,6 +1,6 @@
 # SSH 纵深加固：从攻击链到六层防御体系
 
-> **SSH Brute-Force Defense in Depth** — 一本覆盖协议层密码学、攻击链分析、六层纵深防御、堡垒机架构与零信任远程访问的开源电子书。
+> **SSH Brute-Force Defense in Depth** — 一本覆盖协议层密码学、攻击链分析、六层纵深防御、企业级 passwordless 登录（硬件密钥 + SSH CA 短期证书 + 自动轮换）、堡垒机架构与零信任远程访问的开源电子书。
 >
 > 对齐 **CIS Benchmarks · NIST SP 800-53 · DISA STIG · MITRE ATT&CK · PCI DSS 4.0** 合规框架。
 
@@ -28,6 +28,10 @@ by [LeisureLinux](https://github.com/LeisureLinux) · MIT License
 
 网上关于"SSH 加固"的教程成千上万，但绝大多数停留在「改端口 + fail2ban + 禁密码」的入门三板斧。本书提供一套**从协议层到零信任的完整工程方案**——每一层都有可复制粘贴的配置、脚本和部署指南。
 
+> 🆕 **2026 年 11 月修订**：新增[第 8 章 企业级 Passwordless SSH](book/src/08-passwordless-enterprise-ssh.md)，
+> 复盘 CVE-2026-123158（`*sshole` / Alpine musl OpenSSH 密码认证绕过），并给出一套
+> 「硬件密钥 + IdP + SSH CA 短期证书 + KRL 吊销 + 密钥/CA 轮换」的可落地方案。
+
 ---
 
 ## 核心框架：六层纵深防御体系
@@ -49,14 +53,17 @@ by [LeisureLinux](https://github.com/LeisureLinux) · MIT License
 
 ```bash
 # /etc/ssh/sshd_config.d/00-hardening.conf
+# 本书主推配置：passwordless（主机侧只有 publickey 一种认证方法）
+# 企业完整版（SSH CA + AuthorizedKeysFile none + RevokedKeys）见第 8 章
 
-# ── 认证（本配置为「密钥 + 交互式」2FA 方案）──
-# ⚠️ 若你关闭 KbdInteractiveAuthentication，必须同时删除下一行的 AuthenticationMethods，
-#    否则 keyboard-interactive 无法完成，会锁死所有 SSH 登录。仅做单因素密钥认证时删掉该行即可。
+# ── 认证 ──
 PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
-AuthenticationMethods publickey,keyboard-interactive
+AuthenticationMethods publickey
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PermitEmptyPasswords no
 MaxAuthTries 3
 LoginGraceTime 30
 
@@ -79,7 +86,13 @@ PermitTunnel no
 LogLevel VERBOSE
 ```
 
-> 完整配置说明、参数取舍分析和部署指南见 **第 3 章：六层纵深防御体系**。
+> 完整配置说明、参数取舍分析和部署指南见 **第 3 章：六层纵深防御体系**；
+> 企业级 passwordless（硬件密钥 + SSH CA 短期证书 + KRL 吊销与轮换）见 **第 8 章**。
+>
+> **2026 年 11 月修订**：本配置以前使用 `AuthenticationMethods publickey,keyboard-interactive`
+> （公钥 + TOTP）。该方案依赖主机本地 PAM 栈，已降级为「单机 / 遗留系统」的兼容方案；
+> 全书主线统一为 MFA 前置到 IdP 与硬件密钥、主机侧只保留 `publickey`。
+> TOTP 那段配置仍保留在 **第 4 章**，仅供尚未迁移到 CA 的环境参考，不要与本配置混用。
 
 ---
 
@@ -94,6 +107,7 @@ LogLevel VERBOSE
 | 第 5 章 | [实战案例分析](book/src/05-real-world-case-studies.md) | 挖矿木马入侵链、APT 低速暴力、内部横向移动 |
 | 第 6 章 | [自动化防御](book/src/06-automated-defense.md) | 加固 Checklist、一键加固脚本、Cowrie 蜜罐 |
 | 第 7 章 | [思维升华](book/src/07-mindset-evolution.md) | 安全 Trade-off 哲学、Post-Quantum SSH、持续学习 |
+| 第 8 章 | [企业级 Passwordless SSH](book/src/08-passwordless-enterprise-ssh.md) | CVE-2026-123158 复盘、硬件密钥、SSH CA 短期证书、KRL 与 pub key 轮换 |
 
 ---
 
@@ -125,7 +139,7 @@ git clone https://github.com/LeisureLinux/ebook-ssh-hardening.git
 bash ebook-ssh-hardening/scripts/ssh-audit.sh
 ```
 
-审计脚本检查项包括：密码认证是否禁用、root 登录是否禁止、弱加密算法是否清除、fail2ban 是否运行、密钥类型是否合规等。
+审计脚本检查项包括：密码认证是否禁用、root 登录是否禁止、弱加密算法是否清除、fail2ban 是否运行、密钥类型是否合规等，以及针对 CVE-2026-123158 的 musl/无 PAM 主机专项检查（生效配置、影子文件 `*` 账户、可疑 `Accepted password for` 日志）。
 
 ---
 
@@ -161,7 +175,7 @@ bash ebook-ssh-hardening/scripts/ssh-audit.sh
 │   ├── cover.svg/.png   # 封面
 │   └── (构建产物不入仓：dist/ 见 .gitignore)
 ├── scripts/
-│   ├── ssh-audit.sh     # SSH 安全基线审计脚本
+│   ├── ssh-audit.sh     # SSH 安全基线审计脚本（含 *sshole 专项检查）
 │   ├── render_colophon.py
 │   └── strip_landmarks.py
 ├── llms.txt             # LLM 爬虫摘要（Generative Engine Optimization）
@@ -176,7 +190,7 @@ bash ebook-ssh-hardening/scripts/ssh-audit.sh
 ## 本地构建
 
 需要：
-- `pandoc` ≥ 3.1
+- `pandoc` 3.1 或更高版本
 - `texlive-xetex` + `texlive-lang-chinese` + `fonts-noto-cjk`
 
 ```bash
@@ -216,7 +230,7 @@ pandoc --to=html5 --standalone --metadata-file=metadata.yml \
 
 ## 关键词标签
 
-`ssh-hardening` `openssh-security` `ssh-brute-force` `devsecops` `cis-benchmark` `nist-800-53` `bastion-host` `linux-security` `sysadmin-guide` `zero-trust` `fail2ban` `ssh-ca` `port-knocking` `two-factor-authentication` `ssh-audit` `defense-in-depth` `nftables` `crowdsec` `teleport` `tailscale-ssh`
+`ssh-hardening` `openssh-security` `ssh-brute-force` `passwordless` `ssh-ca-rotation` `fido2` `yubikey` `cve-2026-123158` `alpine-musl` `devsecops` `cis-benchmark` `nist-800-53` `bastion-host` `linux-security` `sysadmin-guide` `zero-trust` `fail2ban` `ssh-ca` `port-knocking` `two-factor-authentication` `ssh-audit` `defense-in-depth` `nftables` `crowdsec` `teleport` `tailscale-ssh`
 
 ---
 

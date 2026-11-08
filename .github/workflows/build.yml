@@ -73,6 +73,7 @@ jobs:
             src/05-*.md \
             src/06-*.md \
             src/07-*.md \
+            src/08-*.md \
             src/99-*.md \
             -o ../dist/ssh-hardening.pdf
 
@@ -106,6 +107,7 @@ jobs:
             src/05-*.md \
             src/06-*.md \
             src/07-*.md \
+            src/08-*.md \
             src/99-*.md \
             -o ../dist/ssh-hardening.epub
 
@@ -133,6 +135,7 @@ jobs:
             src/05-*.md \
             src/06-*.md \
             src/07-*.md \
+            src/08-*.md \
             src/99-*.md \
             -o ../dist/ssh-hardening.html
 
